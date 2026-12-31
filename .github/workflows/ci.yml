@@ -1,0 +1,71 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64 }
+          - { runner: windows-11-arm, arch: arm64 }   # the only real Windows 11 runner
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - run: cargo test --release
+      - run: cargo clippy --release -- -D warnings
+      - run: cargo build --release
+      - name: Try it on the desktop
+        run: ./tests/smoke.ps1 -Exe target/release/glass-cursor.exe
+        timeout-minutes: 5
+      - name: Package
+        run: |
+          New-Item dist -ItemType Directory | Out-Null
+          $name = 'glass-cursor-${{ matrix.arch }}.exe'
+          Copy-Item target/release/glass-cursor.exe "dist/$name"
+          "$((Get-FileHash "dist/$name").Hash.ToLower())  $name" | Set-Content "dist/$name.sha256" -Encoding ascii
+      - name: Try the installer
+        shell: powershell   # Windows PowerShell 5.1, as on every fresh Windows 11
+        timeout-minutes: 3
+        run: |
+          $server = Start-Process python '-m http.server 8123 --bind 127.0.0.1 --directory dist' -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $code = Get-Content install.ps1 -Raw
+          & ([scriptblock]::Create($code)) -Source http://127.0.0.1:8123 -Size 48
+          Start-Sleep 1
+          $p = Get-Process glass-cursor
+          $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).GlassCursor
+          "$($p.Path) | $run"
+          if (-not $p -or $run -notlike '*--size 48*') { throw 'not installed' }
+          & ([scriptblock]::Create($code)) -Source http://127.0.0.1:8123   # update while running
+          Start-Sleep 1
+          if (@(Get-Process glass-cursor).Count -ne 1) { throw 'update failed' }
+          & ([scriptblock]::Create($code)) -Uninstall
+          if (Get-Process glass-cursor -ErrorAction SilentlyContinue) { throw 'still running' }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\GlassCursor") { throw 'files left' }
+          if ((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).GlassCursor) { throw 'autostart left' }
+          Stop-Process $server.Id
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pictures-${{ matrix.arch }}", path: pictures }
+      - uses: actions/upload-artifact@v4
+        with: { name: "dist-${{ matrix.arch }}", path: dist }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: dist-*, merge-multiple: true, path: dist }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

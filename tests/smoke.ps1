@@ -1,0 +1,93 @@
+# Runs the real program on a Windows desktop, looks at the cursor on the screen and saves pictures.
+param([Parameter(Mandatory)][string]$Exe, [string]$Pictures = 'pictures')
+$ErrorActionPreference = 'Stop'
+New-Item $Pictures -ItemType Directory -Force | Out-Null
+$Exe = (Resolve-Path $Exe).Path
+$Pictures = (Resolve-Path $Pictures).Path
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Common, System.Drawing.Primitives, System.Windows.Forms, System.Windows.Forms.Primitives, System.Runtime -IgnoreWarnings -TypeDefinition @'
+using System; using System.Drawing; using System.Runtime.InteropServices;
+public static class Look {
+  [StructLayout(LayoutKind.Sequential)] public struct Info { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct Icon { public int IsIcon, HotX, HotY; public IntPtr Mask, Colour; }
+  [StructLayout(LayoutKind.Sequential)] public struct Bits { public int Type, Width, Height, Stride; public short Planes, Depth; public IntPtr Data; }
+  [DllImport("user32")] public static extern bool GetCursorInfo(ref Info i);
+  [DllImport("user32")] public static extern bool GetIconInfo(IntPtr c, out Icon i);
+  [DllImport("user32")] public static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr c, int w, int h, int step, IntPtr brush, int flags);
+  [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32")] public static extern void mouse_event(int flags, int x, int y, int data, IntPtr extra);
+  [DllImport("gdi32")] public static extern int GetObject(IntPtr o, int size, out Bits b);
+  [DllImport("gdi32")] public static extern bool DeleteObject(IntPtr o);
+  public static Info Now() { var i = new Info(); i.Size = Marshal.SizeOf(i); GetCursorInfo(ref i); return i; }
+  public static int Width() {
+    Icon n; if (!GetIconInfo(Now().Cursor, out n)) return 0;
+    Bits b; GetObject(n.Colour != IntPtr.Zero ? n.Colour : n.Mask, Marshal.SizeOf(typeof(Bits)), out b);
+    DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour); return b.Width; }
+  public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 3, 0, 0, IntPtr.Zero); SetCursorPos(x, y); }
+  public static Bitmap Picture(int size) {
+    var i = Now(); Icon n; GetIconInfo(i.Cursor, out n); DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour);
+    var p = new Bitmap(size, size); using (var g = Graphics.FromImage(p)) {
+      g.CopyFromScreen(i.X - size / 2, i.Y - size / 2, 0, 0, p.Size);
+      var dc = g.GetHdc(); DrawIconEx(dc, size / 2 - n.HotX, size / 2 - n.HotY, i.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc); }
+    return p; }
+}
+'@
+
+$form = New-Object Windows.Forms.Form -Property @{ Text = 'Glass'; StartPosition = 'Manual'; Location = '40,40'; Size = '700,520'; TopMost = $true; BackColor = 'White' }
+$text = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Top'; Height = 230; Font = 'Consolas,12' }
+$text.Text = (1..12 | ForEach-Object { 'The quick brown fox jumps over the lazy dog 0123456789' }) -join "`r`n"
+$lines = New-Object Windows.Forms.Panel -Property @{ Dock = 'Fill' }
+$lines.add_Paint({ param($s, $e)
+        $e.Graphics.Clear('MidnightBlue')
+        for ($i = 0; $i -lt 700; $i += 9) { $e.Graphics.DrawLine([Drawing.Pens]::Cyan, $i, 0, $i, 300) }
+        for ($i = 0; $i -lt 300; $i += 9) { $e.Graphics.DrawLine([Drawing.Pens]::HotPink, 0, $i, 700, $i) } })
+$form.Controls.AddRange(@($lines, $text))
+$form.Show(); $form.Activate()
+
+function Pause-For([int]$ms) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 5 } }
+$failed = 0
+function Check([string]$what, [bool]$ok) { if ($ok) { "OK      $what" } else { "FAILED  $what"; $script:failed++ } }
+function Save([string]$name) {
+    $p = [Look]::Picture(90); $big = New-Object Drawing.Bitmap 540, 540; $g = [Drawing.Graphics]::FromImage($big)
+    $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half'; $g.DrawImage($p, 0, 0, 540, 540); $g.Dispose()
+    $big.Save((Join-Path $Pictures "$name.png")); $p }
+function Same($a, $b) { for ($y = 0; $y -lt 90; $y++) { for ($x = 0; $x -lt 90; $x++) { if ($a.GetPixel($x, $y) -ne $b.GetPixel($x, $y)) { return $false } } }; $true }
+
+$corner = $form.PointToScreen([Drawing.Point]::Empty)
+[Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
+$before = [Look]::Width(); $handle = [Look]::Now().Cursor
+"Windows $([Environment]::OSVersion.Version), cursor flags $([Look]::Now().Flags), width before: $before"
+$null = Save 'before'
+
+$p = Start-Process $Exe '--size 40 --strength 120' -PassThru; Pause-For 1500
+Check 'program is running' (-not $p.HasExited)
+Check 'text cursor is replaced' ([Look]::Width() -eq 40)
+Check 'handle of the system cursor stays the same' ([Look]::Now().Cursor -eq $handle)
+$a = Save 'text'
+[Look]::Move($corner.X + 205, $corner.Y + 109); Pause-For 300; $null = Save 'text-moved'
+$text.Text = $text.Text.ToUpper(); [Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
+Check 'follows changes below the pointer' (-not (Same $a (Save 'text-changed')))
+$form.Cursor = 'Default'; $lines.Cursor = 'Default'
+foreach ($c in 'Arrow', 'Hand', 'SizeWE', 'SizeAll', 'WaitCursor', 'AppStarting', 'Help', 'No', 'Cross') {
+    $lines.Cursor = [Windows.Forms.Cursors]::$c
+    [Look]::Move($corner.X + 300, $corner.Y + 350); Pause-For 400
+    "        $c has width $([Look]::Width())"; $null = Save $c
+}
+$lines.Cursor = 'Arrow'; [Look]::Move($corner.X + 300, $corner.Y + 350); Pause-For 300
+Check 'arrow is replaced' ([Look]::Width() -eq 40)
+
+$second = Start-Process $Exe -PassThru; Check 'second start ends itself' ($second.WaitForExit(3000))
+$p.Refresh(); $t = $p.TotalProcessorTime.TotalMilliseconds; $w = [Diagnostics.Stopwatch]::StartNew(); $steps = 0
+while ($w.ElapsedMilliseconds -lt 5000) { [Look]::Move($corner.X + 100 + $steps % 400, $corner.Y + 300 + $steps % 90); $steps++; Pause-For 8 }
+$p.Refresh(); $moving = ($p.TotalProcessorTime.TotalMilliseconds - $t) / $w.ElapsedMilliseconds * 100
+Pause-For 600; $p.Refresh(); $t = $p.TotalProcessorTime.TotalMilliseconds; $w.Restart(); Pause-For 5000
+$p.Refresh(); $resting = ($p.TotalProcessorTime.TotalMilliseconds - $t) / $w.ElapsedMilliseconds * 100
+'        CPU of one core: {0:n1} % moving, {1:n1} % resting; private memory {2:n1} MB; GDI+user handles {3}; file {4:n0} KB' -f $moving, $resting, ($p.PrivateMemorySize64 / 1MB), $p.HandleCount, ((Get-Item $Exe).Length / 1KB)
+
+Start-Process $Exe '--stop' -Wait
+Check 'stops when asked' ($p.WaitForExit(3000))
+[Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
+Check 'original cursors are back' ([Look]::Width() -eq $before)
+$null = Save 'after'
+$form.Close()
+exit $failed
