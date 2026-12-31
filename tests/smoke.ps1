@@ -24,6 +24,15 @@ public static class Look {
     Icon n; if (!GetIconInfo(Now().Cursor, out n)) return 0;
     Bits b; GetObject(n.Colour != IntPtr.Zero ? n.Colour : n.Mask, Marshal.SizeOf(typeof(Bits)), out b);
     DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour); return b.Width; }
+  [StructLayout(LayoutKind.Sequential)] public struct Header { public int Size, Width, Height; public short Planes, Depth; public int Compression, Image, XPer, YPer, Used, Important, Pad; }
+  [DllImport("gdi32")] public static extern int GetDIBits(IntPtr dc, IntPtr bitmap, int start, int lines, int[] bits, ref Header h, int usage);
+  [DllImport("user32")] public static extern IntPtr GetDC(IntPtr w);
+  public static int[] Pixels() {
+    Icon n; GetIconInfo(Now().Cursor, out n); if (n.Colour == IntPtr.Zero) return new int[0]; int w = Width();
+    var h = new Header(); h.Size = 40; h.Width = w; h.Height = -w; h.Planes = 1; h.Depth = 32; var p = new int[w * w];
+    GetDIBits(GetDC(IntPtr.Zero), n.Colour, 0, w, p, ref h, 0); DeleteObject(n.Mask); DeleteObject(n.Colour); return p; }
+  public static string Alpha() { int none = 0, part = 0, full = 0; foreach (var v in Pixels()) { int a = (v >> 24) & 255; if (a == 0) none++; else if (a == 255) full++; else part++; }
+    return "transparent " + none + ", partly " + part + ", opaque " + full; }
   public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 3, 0, 0, IntPtr.Zero); SetCursorPos(x, y); }
   public static Bitmap Picture(int size) {
     var i = Now(); Icon n; GetIconInfo(i.Cursor, out n); DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour);
@@ -34,6 +43,9 @@ public static class Look {
 }
 '@
 
+# The first-login screen of a fresh Windows 11 would cover everything
+Get-Process WWAHost, CloudExperienceHost*, WebExperienceHostApp, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
 (New-Object -ComObject Shell.Application).MinimizeAll()
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'Glass'; StartPosition = 'Manual'; Location = '40,40'; Size = '700,520'; TopMost = $true; BackColor = 'White' }
 $text = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Top'; Height = 230; Font = 'Consolas,12' }
@@ -63,12 +75,15 @@ Get-Process | Where-Object MainWindowTitle | ForEach-Object { "        window: $
 $before = [Look]::Width(); $handle = [Look]::Now().Cursor
 "Windows $([Environment]::OSVersion.Version), cursor flags $([Look]::Now().Flags), width before: $before"
 $null = Save 'before'
+"        original: $([Look]::Alpha())"
 
 $p = Start-Process $Exe '--size 40 --strength 120' -PassThru; Pause-For 1500
 Check 'program is running' (-not $p.HasExited)
 Check 'text cursor is replaced' ([Look]::Width() -eq 40)
 Check 'handle of the system cursor stays the same' ([Look]::Now().Cursor -eq $handle)
 $a = Save 'text'
+"        glass: $([Look]::Alpha())"
+[Look]::Pixels() | ForEach-Object { '{0:x8}' -f $_ } | Set-Content (Join-Path $Pictures 'text.txt')
 [Look]::Move($corner.X + 205, $corner.Y + 109); Pause-For 300; $null = Save 'text-moved'
 $text.Text = $text.Text.ToUpper(); [Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
 Check 'follows changes below the pointer' (-not (Same $a (Save 'text-changed')))
