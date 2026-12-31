@@ -130,17 +130,17 @@ fn four_arrows(p: P) -> f32 {
 }
 
 fn hand(p: P) -> f32 {
-    let palm = [(12.2, 18.0), (21.8, 18.0), (21.8, 23.0), (19.6, 26.0), (14.2, 26.0), (12.2, 23.5)];
+    let palm = [(14.4, 18.6), (20.7, 18.6), (20.2, 22.8), (15.2, 22.8)];
     let finger = |x: f32, top: f32| line(p, (x, top), (x, 20.0), 1.95);
     melt(
-        1.2,
+        1.6,
         &[
-            polygon(p, &palm, 2.6),
-            finger(11.6, 5.6),
-            finger(15.3, 13.6),
-            finger(19.0, 14.4),
-            finger(22.4, 15.6),
-            line(p, (8.2, 18.2), (12.6, 23.0), 1.9),
+            polygon(p, &palm, 4.2),
+            finger(12.0, 5.6),
+            finger(15.8, 12.6),
+            finger(19.5, 13.3),
+            finger(22.9, 14.9),
+            line(p, (7.7, 17.2), (12.6, 22.6), 1.95),
         ],
     )
 }
@@ -187,7 +187,7 @@ impl Shape {
     fn hotspot(self) -> P {
         match self {
             Shape::Arrow | Shape::Help | Shape::Progress => (3.6, 3.2),
-            Shape::Hand => (11.6, 4.0),
+            Shape::Hand => (12.0, 4.0),
             Shape::Up => (16.0, 4.8),
             _ => (16.0, 16.0),
         }
