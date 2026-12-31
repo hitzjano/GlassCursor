@@ -9,7 +9,7 @@ With options:
   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hitzjano/GlassCursor/main/install.ps1))) -Uninstall
 #>
 param(
-    [ValidateRange(24, 96)][int]$Size = 40,
+    [ValidateRange(24, 96)][int]$Size = 32,
     [ValidateRange(0, 200)][int]$Strength = 120,
     [switch]$Uninstall,
     [string]$Source = 'https://github.com/hitzjano/GlassCursor/releases/latest/download'

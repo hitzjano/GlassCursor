@@ -17,7 +17,7 @@ struct Options {
 }
 
 fn options(args: impl Iterator<Item = String>) -> Options {
-    let mut o = Options { size: 40, strength: 1.2, stop: false };
+    let mut o = Options { size: 32, strength: 1.2, stop: false };
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         let mut number = |low: f32, high: f32| {
@@ -138,10 +138,12 @@ mod app {
             })
         }
 
-        fn update(&mut self, memory: Handle, at: POINT, phase: f32) {
+        /// True if reading the screen already waited for the next screen refresh.
+        fn update(&mut self, memory: Handle, at: POINT, phase: f32) -> bool {
             let field = self.lens.field() as i32;
             let (hx, hy) = self.lens.hotspot;
             let margin = self.lens.margin as i32;
+            let started = Instant::now();
             let copied = unsafe {
                 let desktop = GetDC(null_mut());
                 let old = SelectObject(memory, self.screen.handle);
@@ -153,16 +155,17 @@ mod app {
                 ReleaseDC(null_mut(), desktop);
                 ok != 0
             };
+            let waited = started.elapsed() > Duration::from_millis(4);
             // Fails on the lock screen, for example
             if !copied {
-                return;
+                return waited;
             }
             let screen = self.screen.pixels();
             for p in screen.iter_mut() {
                 *p &= 0xff_ffff;
             }
             if self.ready && !self.lens.shape.animated() && *screen == self.seen[..] {
-                return;
+                return waited;
             }
             self.seen.copy_from_slice(screen);
             self.lens.draw(&self.seen, phase, self.image.pixels());
@@ -180,6 +183,7 @@ mod app {
                     self.ready = SetSystemCursor(cursor, self.id) != 0;
                 }
             }
+            waited
         }
     }
 
@@ -269,7 +273,7 @@ mod app {
             let known = unsafe { GetCursorInfo(&mut info) } != 0 && info.flags == SHOWING;
             // Programs with a cursor of their own keep it
             let current = handles.iter().find(|h| known && h.0 == info.cursor);
-            let mut animated = false;
+            let (mut animated, mut waited) = (false, false);
             if let Some(&(_, id, shape)) = current {
                 if info.position != last {
                     last = info.position;
@@ -284,7 +288,7 @@ mod app {
                     glasses.extend(Glass::new(id, shape, size, options.strength));
                 }
                 if let Some(glass) = glasses.iter_mut().find(|g| g.id == id) {
-                    glass.update(memory, last, started.elapsed().as_secs_f32().fract());
+                    waited = glass.update(memory, last, started.elapsed().as_secs_f32().fract());
                 }
                 animated = shape.animated();
             }
@@ -293,10 +297,8 @@ mod app {
             let stop = if active {
                 // One picture per screen refresh is enough
                 let before = Instant::now();
-                unsafe {
-                    if DwmFlush() != 0 || before.elapsed() < Duration::from_millis(2) {
-                        Sleep(8);
-                    }
+                if !waited && (unsafe { DwmFlush() } != 0 || before.elapsed() < Duration::from_millis(2)) {
+                    unsafe { Sleep(8) };
                 }
                 wait(quit, 0)
             } else {

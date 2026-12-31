@@ -27,12 +27,17 @@ public static class Look {
   [StructLayout(LayoutKind.Sequential)] public struct Header { public int Size, Width, Height; public short Planes, Depth; public int Compression, Image, XPer, YPer, Used, Important, Pad; }
   [DllImport("gdi32")] public static extern int GetDIBits(IntPtr dc, IntPtr bitmap, int start, int lines, int[] bits, ref Header h, int usage);
   [DllImport("user32")] public static extern IntPtr GetDC(IntPtr w);
+  static readonly IntPtr Screen = GetDC(IntPtr.Zero);
   public static int[] Pixels() {
     Icon n; GetIconInfo(Now().Cursor, out n); if (n.Colour == IntPtr.Zero) return new int[0]; int w = Width();
     var h = new Header(); h.Size = 40; h.Width = w; h.Height = -w; h.Planes = 1; h.Depth = 32; var p = new int[w * w];
-    GetDIBits(GetDC(IntPtr.Zero), n.Colour, 0, w, p, ref h, 0); DeleteObject(n.Mask); DeleteObject(n.Colour); return p; }
+    GetDIBits(Screen, n.Colour, 0, w, p, ref h, 0); DeleteObject(n.Mask); DeleteObject(n.Colour); return p; }
   public static string Alpha() { int none = 0, part = 0, full = 0; foreach (var v in Pixels()) { int a = (v >> 24) & 255; if (a == 0) none++; else if (a == 255) full++; else part++; }
     return "transparent " + none + ", partly " + part + ", opaque " + full; }
+  // How many different glass pictures appear while the pointer glides
+  public static string Pace(int x, int y) { var w = System.Diagnostics.Stopwatch.StartNew(); int last = 0, n = 0;
+    while (w.ElapsedMilliseconds < 2000) { Move(x + (int)(w.ElapsedMilliseconds / 8), y); int h = 17; foreach (var v in Pixels()) h = h * 31 + v; if (h != last) { n++; last = h; } System.Threading.Thread.Sleep(1); }
+    return (n / 2) + " new pictures per second"; }
   public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 3, 0, 0, IntPtr.Zero); SetCursorPos(x, y); }
   public static Bitmap Picture(int size) {
     var i = Now(); Icon n; GetIconInfo(i.Cursor, out n); DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour);
@@ -106,6 +111,7 @@ $second = Start-Process $Exe -PassThru; Check 'second start ends itself' ($secon
 $p.Refresh(); $t = $p.TotalProcessorTime.TotalMilliseconds; $w = [Diagnostics.Stopwatch]::StartNew(); $steps = 0
 while ($w.ElapsedMilliseconds -lt 5000) { [Look]::Move($corner.X + 100 + $steps % 400, $corner.Y + 300 + $steps % 90); $steps++; Pause-For 8 }
 $p.Refresh(); $moving = ($p.TotalProcessorTime.TotalMilliseconds - $t) / $w.ElapsedMilliseconds * 100
+"        pace: $([Look]::Pace($corner.X + 100, $corner.Y + 100))"
 Pause-For 600; $p.Refresh(); $t = $p.TotalProcessorTime.TotalMilliseconds; $w.Restart(); Pause-For 5000
 $p.Refresh(); $resting = ($p.TotalProcessorTime.TotalMilliseconds - $t) / $w.ElapsedMilliseconds * 100
 '        CPU of one core: {0:n1} % moving, {1:n1} % resting; private memory {2:n1} MB; GDI+user handles {3}; file {4:n0} KB' -f $moving, $resting, ($p.PrivateMemorySize64 / 1MB), $p.HandleCount, ((Get-Item $Exe).Length / 1KB)

@@ -7,6 +7,14 @@
 use std::f32::consts::TAU;
 
 const CANVAS: f32 = 32.0;
+/// Magnification in the middle at normal strength.
+const ZOOM: f32 = 1.5;
+/// How much the rim bends the picture back towards its surroundings.
+const RIM: f32 = 0.45;
+/// Strength 1.0 bends the rim by this many times its radius (before `RIM`).
+const REACH: f32 = 1.2;
+/// The strength the program uses unless told otherwise.
+const NORMAL: f32 = 1.2;
 /// Rays per pixel and direction, so that squeezed parts of the picture stay clean.
 const SUB: usize = 3;
 
@@ -97,9 +105,22 @@ fn turn(p: P, degrees: f32) -> P {
 }
 
 fn arrow(p: P, scale: f32) -> f32 {
-    let at = |x: f32, y: f32| (5.6 + (x - 5.6) * scale, 5.4 + (y - 5.4) * scale);
-    let corners = [at(5.6, 5.4), at(5.6, 23.0), at(11.0, 18.9), at(18.6, 18.2)];
-    polygon(p, &corners, 2.7 * scale)
+    let at = |x: f32, y: f32| (5.0 + (x - 5.0) * scale, 4.6 + (y - 4.6) * scale);
+    // The lower side is one smooth curve that swings inwards
+    let (left, pull, right) = ((5.0, 24.0), (8.8, 18.7), (16.4, 19.5));
+    let mut corners = [at(5.0, 4.6); 14];
+    for (i, corner) in corners[1..].iter_mut().enumerate() {
+        let t = i as f32 / 12.0;
+        let curve = |a: f32, b: f32, c: f32| (1.0 - t) * (1.0 - t) * a + 2.0 * t * (1.0 - t) * b + t * t * c;
+        *corner = at(curve(left.0, pull.0, right.0), curve(left.1, pull.1, right.1));
+    }
+    polygon(p, &corners, 1.4 * scale)
+}
+
+/// The arrow with a plain corner instead of the curve, a little larger than the outline.
+fn arrow_body(p: P, scale: f32) -> f32 {
+    let at = |x: f32, y: f32| (5.0 + (x - 5.0) * scale, 4.6 + (y - 4.6) * scale);
+    polygon(p, &[at(5.0, 4.6), at(5.0, 24.0), at(9.7, 20.0), at(16.4, 19.5)], 1.4 * scale)
 }
 
 fn double_arrow(p: P) -> f32 {
@@ -107,9 +128,9 @@ fn double_arrow(p: P) -> f32 {
     0.8 * melt(
         1.5,
         &[
-            line(p, (8.0, 16.0), (24.0, 16.0), 1.5),
-            polygon(p, &[(4.6, 16.0), (9.6, 11.6), (9.6, 20.4)], 1.2),
-            polygon(p, &[(27.4, 16.0), (22.4, 11.6), (22.4, 20.4)], 1.2),
+            line(p, (8.0, 16.0), (24.0, 16.0), 1.05),
+            polygon(p, &[(4.4, 16.0), (8.8, 12.2), (8.8, 19.8)], 0.9),
+            polygon(p, &[(27.6, 16.0), (23.2, 12.2), (23.2, 19.8)], 0.9),
         ],
     )
 }
@@ -120,9 +141,9 @@ fn four_arrows(p: P) -> f32 {
         melt(
             1.0,
             &[
-                line(p, (7.0, 16.0), (25.0, 16.0), 1.3),
-                polygon(p, &[(3.8, 16.0), (7.4, 12.9), (7.4, 19.1)], 1.0),
-                polygon(p, &[(28.2, 16.0), (24.6, 12.9), (24.6, 19.1)], 1.0),
+                line(p, (7.0, 16.0), (25.0, 16.0), 0.95),
+                polygon(p, &[(3.8, 16.0), (7.0, 13.2), (7.0, 18.8)], 0.8),
+                polygon(p, &[(28.2, 16.0), (25.0, 13.2), (25.0, 18.8)], 0.8),
             ],
         )
     };
@@ -130,17 +151,17 @@ fn four_arrows(p: P) -> f32 {
 }
 
 fn hand(p: P) -> f32 {
-    let palm = [(14.4, 18.6), (20.7, 18.6), (20.2, 22.8), (15.2, 22.8)];
-    let finger = |x: f32, top: f32| line(p, (x, top), (x, 20.0), 1.95);
+    let palm = [(13.8, 17.6), (19.0, 17.6), (18.6, 22.6), (14.6, 22.6)];
+    let finger = |x: f32, top: f32| line(p, (x, top), (x, 18.0), 1.5);
     melt(
-        1.6,
+        1.3,
         &[
-            polygon(p, &palm, 4.2),
-            finger(12.0, 5.6),
-            finger(15.8, 12.6),
-            finger(19.5, 13.3),
-            finger(22.9, 14.9),
-            line(p, (7.7, 17.2), (12.6, 22.6), 1.95),
+            polygon(p, &palm, 3.0),
+            finger(12.3, 5.2),
+            finger(15.2, 11.8),
+            finger(18.0, 12.4),
+            finger(20.6, 13.8),
+            line(p, (8.6, 16.2), (12.6, 21.4), 1.45),
         ],
     )
 }
@@ -164,30 +185,41 @@ impl Shape {
             Shape::Arrow => arrow(p, 1.0),
             Shape::Hand => hand(p),
             // An upright block like the cursor of a terminal
-            Shape::Text => polygon(p, &[(14.2, 9.4), (17.8, 9.4), (17.8, 22.6), (14.2, 22.6)], 2.2),
+            Shape::Text => polygon(p, &[(14.5, 9.0), (17.5, 9.0), (17.5, 23.0), (14.5, 23.0)], 1.8),
             Shape::Cross => {
                 melt(1.2, &[line(p, (16.0, 7.75), (16.0, 24.25), 1.0), line(p, (7.75, 16.0), (24.25, 16.0), 1.0)])
             }
             Shape::Up => melt(
                 1.5,
-                &[line(p, (16.0, 9.0), (16.0, 24.0), 1.6), polygon(p, &[(16.0, 6.0), (11.2, 11.4), (20.8, 11.4)], 1.4)],
+                &[line(p, (16.0, 9.0), (16.0, 24.0), 1.1), polygon(p, &[(16.0, 6.0), (12.0, 11.0), (20.0, 11.0)], 1.0)],
             ),
             Shape::Move => four_arrows(p),
             Shape::SizeWE => double_arrow(p),
             Shape::SizeNS => double_arrow((p.1, p.0)),
             Shape::SizeNWSE => double_arrow(turn(p, 45.0)),
             Shape::SizeNESW => double_arrow(turn(p, -45.0)),
-            Shape::No => melt(1.3, &[ring(p, (16.0, 16.0), 8.2, 1.6), line(p, (10.6, 10.6), (21.4, 21.4), 1.45)]),
-            Shape::Help => arrow(p, 0.82).min(question(p)),
-            Shape::Wait => ring(p, (16.0, 16.0), 9.0, 2.5),
-            Shape::Progress => arrow(p, 0.82).min(ring(p, (24.0, 9.4), 4.2, 1.6)),
+            Shape::No => melt(1.3, &[ring(p, (16.0, 16.0), 7.8, 1.2), line(p, (10.6, 10.6), (21.4, 21.4), 1.1)]),
+            Shape::Help => arrow(p, 0.88).min(question(p)),
+            Shape::Wait => ring(p, (16.0, 16.0), 8.2, 1.75),
+            Shape::Progress => arrow(p, 0.88).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
+        }
+    }
+
+    /// The shape that gives the glass its curvature. The curve below the arrow would
+    /// disturb the picture inside, so it only cuts the outline.
+    fn body(self, p: P) -> f32 {
+        match self {
+            Shape::Arrow => arrow_body(p, 1.0),
+            Shape::Help => arrow_body(p, 0.88).min(question(p)),
+            Shape::Progress => arrow_body(p, 0.88).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
+            _ => self.distance(p),
         }
     }
 
     fn hotspot(self) -> P {
         match self {
-            Shape::Arrow | Shape::Help | Shape::Progress => (3.6, 3.2),
-            Shape::Hand => (12.0, 4.0),
+            Shape::Arrow | Shape::Help | Shape::Progress => (4.0, 3.6),
+            Shape::Hand => (12.3, 4.0),
             Shape::Up => (16.0, 4.8),
             _ => (16.0, 16.0),
         }
@@ -196,8 +228,8 @@ impl Shape {
     /// Centre and outer radius of the ring with the circling light.
     fn spinner(self) -> Option<(P, f32)> {
         match self {
-            Shape::Wait => Some(((16.0, 16.0), 12.0)),
-            Shape::Progress => Some(((24.0, 9.4), 6.2)),
+            Shape::Wait => Some(((16.0, 16.0), 10.4)),
+            Shape::Progress => Some(((23.4, 9.4), 5.6)),
             _ => None,
         }
     }
@@ -217,12 +249,12 @@ impl Shape {
 
 // ---------------------------------------------------------------- Glass
 
-/// How far every ray is bent, in pixels: 0 in the middle, about the local radius at the rim.
+/// How far every ray is bent, in pixels at strength 1 / `REACH`.
 fn surface(shape: Shape, size: usize) -> Vec<P> {
     let n = size * SUB;
     let k = CANVAS / n as f32;
-    let d: Vec<f32> =
-        (0..n * n).map(|c| shape.distance((((c % n) as f32 + 0.5) * k, ((c / n) as f32 + 0.5) * k)) / k).collect();
+    let at = |v: usize| (v as f32 + 0.5) * k;
+    let d: Vec<f32> = (0..n * n).map(|c| shape.body((at(c % n), at(c / n))) / k).collect();
     let cells: Vec<usize> =
         (0..n * n).filter(|&c| d[c] < 0.0 && c % n > 0 && c % n < n - 1 && c / n > 0 && c / n < n - 1).collect();
     // The outline lies between two cells: the surface has to reach zero exactly there
@@ -260,7 +292,7 @@ fn surface(shape: Shape, size: usize) -> Vec<P> {
         let (gx, gy) = ((right - left) / 2.0, (bottom - top) / 2.0);
         let slope = gx.hypot(gy);
         let radius = (slope * slope + 2.0 * h[c].max(0.0)).sqrt().max(1e-6);
-        // Flat in the middle, steep at the rim. It only ever squeezes, so nothing gets blurry.
+        // Flat in the middle, steep at the rim
         let f = (slope / radius).powf(2.5) / SUB as f32;
         bend[c] = Some((-gx * f, -gy * f));
     }
@@ -288,7 +320,16 @@ fn surface(shape: Shape, size: usize) -> Vec<P> {
             }
         }
     }
-    bend.into_iter().map(Option::unwrap_or_default).collect()
+    // Magnify around the middle of the glass, so whatever is there stays in place
+    let sum = cells.iter().fold((0.0, 0.0), |s, &c| (s.0 + (c % n) as f32, s.1 + (c / n) as f32));
+    let middle = (sum.0 / cells.len() as f32, sum.1 / cells.len() as f32);
+    let pull = (1.0 - 1.0 / ZOOM) / (REACH * NORMAL) / SUB as f32;
+    let bend = bend.into_iter().map(Option::unwrap_or_default).enumerate();
+    bend.map(|(c, (x, y))| {
+        let (dx, dy) = ((c % n) as f32 - middle.0, (c / n) as f32 - middle.1);
+        (x * RIM - dx * pull, y * RIM - dy * pull)
+    })
+    .collect()
 }
 
 fn mean(points: impl Iterator<Item = P>) -> Option<P> {
@@ -339,7 +380,7 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// `strength`: 1.0 bends the rim by 1.2 times its radius.
+    /// `strength`: 0.0 is flat glass, `NORMAL` magnifies by `ZOOM`.
     pub fn new(shape: Shape, size: usize, strength: f32) -> Lens {
         const FINE: usize = 4;
         let k = CANVAS / size as f32;
@@ -354,7 +395,7 @@ impl Lens {
             light: Vec::with_capacity(size * size),
         };
         for b in &mut lens.bend {
-            *b = (b.0 * 1.2 * strength, b.1 * 1.2 * strength);
+            *b = (b.0 * REACH * strength, b.1 * REACH * strength);
         }
         for c in 0..size * size {
             let (x, y) = ((c % size) as f32, (c / size) as f32);
@@ -465,15 +506,33 @@ mod tests {
     }
 
     #[test]
-    fn middle_of_the_arrow_shows_the_original_pixels() {
+    fn magnified_stripes_stay_sharp() {
         let stripes = |x: usize, _: usize| if x % 2 == 0 { 0x000000 } else { 0xffffff };
         let (lens, out) = draw(Shape::Arrow, 40, stripes);
-        // The flattest point of the arrow, around (10, 14) on the canvas
         let sharp = (0..40 * 40).filter(|&c| lens.cover[c] == 1.0).filter(|&c| {
             let v = out[c] & 255;
             !(40..=215).contains(&v)
         });
-        assert!(sharp.count() > 60, "the middle is blurred");
+        let glass = lens.cover.iter().filter(|&&c| c == 1.0).count();
+        assert!(sharp.count() * 6 > glass, "the middle is blurred");
+    }
+
+    #[test]
+    fn middle_is_magnified_in_place() {
+        for shape in [Shape::Arrow, Shape::Hand, Shape::Text] {
+            let size = 40;
+            let lens = Lens::new(shape, size, NORMAL);
+            let n = size * SUB;
+            let glass: Vec<usize> = (0..size * size).filter(|&c| lens.cover[c] == 1.0).collect();
+            let middle = |v: &dyn Fn(usize) -> usize| glass.iter().map(|&c| v(c)).sum::<usize>() / glass.len();
+            let c = (middle(&|c| c / size) * SUB + 1) * n + middle(&|c| c % size) * SUB + 1;
+            let moved = lens.bend[c].0.hypot(lens.bend[c].1);
+            assert!(moved < 0.6, "{shape:?} moves the picture by {moved} pixels");
+            // One pixel further on the screen is less than one pixel further in the picture
+            let across = 1.0 + (lens.bend[c + 3].0 - lens.bend[c - 3].0) / 2.0;
+            let down = 1.0 + (lens.bend[c + 3 * n].1 - lens.bend[c - 3 * n].1) / 2.0;
+            assert!((0.6..0.9).contains(&across) && (0.6..0.9).contains(&down), "{shape:?}: {across} {down}");
+        }
     }
 
     #[test]

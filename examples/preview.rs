@@ -57,10 +57,10 @@ fn main() {
     }
 
     let cursors = [
-        (Shape::Arrow, 660, 92, 60),
-        (Shape::Hand, 440, 540, 170),
-        (Shape::Text, 440, 808, 160),
-        (Shape::Wait, 380, 1123, 190),
+        (Shape::Arrow, 660, 144, 60),
+        (Shape::Hand, 440, 524, 170),
+        (Shape::Text, 440, 768, 160),
+        (Shape::Wait, 380, 1073, 190),
     ];
     for (shape, size, left, top) in cursors {
         let lens = Lens::new(shape, size, 1.2);

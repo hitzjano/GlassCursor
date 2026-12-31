@@ -1,6 +1,6 @@
 # GlassCursor
 
-A liquid glass mouse cursor for Windows 11. It bends whatever is below it, live, like a small drop of glass.
+A liquid glass mouse cursor for Windows 11. It magnifies and bends whatever is below it, live, like a small drop of glass.
 
 ![Arrow, hand, text cursor and busy ring made of glass on colourful waves](docs/preview.png)
 
@@ -16,7 +16,7 @@ irm https://raw.githubusercontent.com/hitzjano/GlassCursor/main/install.ps1 | ie
 
 No administrator rights needed. The cursor starts right away and again at every login. Run the same command to update.
 
-Choose size and distortion:
+Choose size and strength of the glass:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hitzjano/GlassCursor/main/install.ps1))) -Size 48 -Strength 150
@@ -24,14 +24,14 @@ Choose size and distortion:
 
 | Option | Default | Range |
 |---|---|---|
-| `-Size` | 40 | 24 to 96 pixels at 100 % scaling, grows with the display scaling |
-| `-Strength` | 120 | 0 (no distortion) to 200 |
+| `-Size` | 32 | 24 to 96 pixels at 100 % scaling, grows with the display scaling |
+| `-Strength` | 120 | 0 (flat glass) to 200, higher zooms and bends more |
 
 ## Is it safe? Why Windows may warn you
 
 **The program is not code-signed.** A signing certificate costs money every year, which is a lot for a small free project. Windows does not know the publisher, so SmartScreen, Smart App Control or a virus scanner may warn about it or block it. That alone does not mean it is a virus, but you should not have to take my word for it:
 
-- **Read it:** the complete source code is here, under 1,000 lines of Rust without any third-party libraries.
+- **Read it:** the complete source code is here, about 1,000 lines of Rust without any third-party libraries.
 - **See how it was built:** the files in the [releases](https://github.com/hitzjano/GlassCursor/releases) are built from this source by GitHub, not on my computer. The [build logs](https://github.com/hitzjano/GlassCursor/actions) are public.
 - **Check the download:** every file has a SHA-256 checksum next to it. The installer compares it and stops if it does not match.
 - **Or build it yourself:** see [below](#build-it-yourself).
@@ -56,7 +56,7 @@ This stops the program, brings your own cursors back and removes the file and th
 
 The program copies the few pixels around the pointer, bends them and hands the result to Windows as the new image of the current system cursor. Windows still moves the pointer itself, so it does not lag behind the mouse.
 
-The shape of the glass is the surface a drop of water takes on inside the outline of the cursor. The middle shows the original pixels one to one and stays sharp, only the rim bends. `src/lens.rs` contains the glass, `src/main.rs` the Windows part.
+The shape of the glass is the surface a drop of water takes on inside the outline of the cursor. It magnifies what is in its middle by half and keeps it in place, the rim bends the picture back towards its surroundings. `src/lens.rs` contains the glass, `src/main.rs` the Windows part.
 
 ## Good to know
 
