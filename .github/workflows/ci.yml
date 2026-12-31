@@ -22,6 +22,7 @@ jobs:
       - run: cargo clippy --release -- -D warnings
       - run: cargo build --release
       - name: Try it on the desktop
+        shell: powershell
         run: ./tests/smoke.ps1 -Exe target/release/glass-cursor.exe
         timeout-minutes: 5
       - name: Package

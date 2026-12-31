@@ -1,11 +1,11 @@
-# Runs the real program on a Windows desktop, looks at the cursor on the screen and saves pictures.
+# For Windows PowerShell 5.1. Runs the real program on a Windows desktop, looks at the cursor on the screen and saves pictures.
 param([Parameter(Mandatory)][string]$Exe, [string]$Pictures = 'pictures')
 $ErrorActionPreference = 'Stop'
 New-Item $Pictures -ItemType Directory -Force | Out-Null
 $Exe = (Resolve-Path $Exe).Path
 $Pictures = (Resolve-Path $Pictures).Path
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Common, System.Drawing.Primitives, System.Windows.Forms, System.Windows.Forms.Primitives, System.Runtime -IgnoreWarnings -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class Look {
   [StructLayout(LayoutKind.Sequential)] public struct Info { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
