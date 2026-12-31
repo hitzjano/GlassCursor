@@ -59,6 +59,7 @@ param(
     }
 
     $options = "--size $Size --strength $Strength"
+    if (-not (Test-Path $autostart)) { New-Item $autostart -Force | Out-Null }
     New-ItemProperty $autostart GlassCursor -Value "`"$exe`" $options" -PropertyType String -Force | Out-Null
     Start-Process $exe $options
     Write-Host 'Done. The glass cursor is running and starts when you log in.'

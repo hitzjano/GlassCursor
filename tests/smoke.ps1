@@ -14,6 +14,7 @@ public static class Look {
   [DllImport("user32")] public static extern bool GetCursorInfo(ref Info i);
   [DllImport("user32")] public static extern bool GetIconInfo(IntPtr c, out Icon i);
   [DllImport("user32")] public static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr c, int w, int h, int step, IntPtr brush, int flags);
+  [DllImport("user32")] public static extern IntPtr LoadCursor(IntPtr module, IntPtr id);
   [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32")] public static extern void mouse_event(int flags, int x, int y, int data, IntPtr extra);
   [DllImport("gdi32")] public static extern int GetObject(IntPtr o, int size, out Bits b);
@@ -26,13 +27,14 @@ public static class Look {
   public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 3, 0, 0, IntPtr.Zero); SetCursorPos(x, y); }
   public static Bitmap Picture(int size) {
     var i = Now(); Icon n; GetIconInfo(i.Cursor, out n); DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour);
-    var p = new Bitmap(size, size); using (var g = Graphics.FromImage(p)) {
+    var p = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format24bppRgb); using (var g = Graphics.FromImage(p)) {
       g.CopyFromScreen(i.X - size / 2, i.Y - size / 2, 0, 0, p.Size);
       var dc = g.GetHdc(); DrawIconEx(dc, size / 2 - n.HotX, size / 2 - n.HotY, i.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc); }
     return p; }
 }
 '@
 
+(New-Object -ComObject Shell.Application).MinimizeAll()
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'Glass'; StartPosition = 'Manual'; Location = '40,40'; Size = '700,520'; TopMost = $true; BackColor = 'White' }
 $text = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Top'; Height = 230; Font = 'Consolas,12' }
 $text.Text = (1..12 | ForEach-Object { 'The quick brown fox jumps over the lazy dog 0123456789' }) -join "`r`n"
@@ -48,13 +50,16 @@ function Pause-For([int]$ms) { $w = [Diagnostics.Stopwatch]::StartNew(); while (
 $failed = 0
 function Check([string]$what, [bool]$ok) { if ($ok) { "OK      $what" } else { "FAILED  $what"; $script:failed++ } }
 function Save([string]$name) {
-    $p = [Look]::Picture(90); $big = New-Object Drawing.Bitmap 540, 540; $g = [Drawing.Graphics]::FromImage($big)
+    $p = [Look]::Picture(90); $big = New-Object Drawing.Bitmap 540, 540, ([Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [Drawing.Graphics]::FromImage($big)
     $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half'; $g.DrawImage($p, 0, 0, 540, 540); $g.Dispose()
     $big.Save((Join-Path $Pictures "$name.png")); $p }
 function Same($a, $b) { for ($y = 0; $y -lt 90; $y++) { for ($x = 0; $x -lt 90; $x++) { if ($a.GetPixel($x, $y) -ne $b.GetPixel($x, $y)) { return $false } } }; $true }
 
 $corner = $form.PointToScreen([Drawing.Point]::Empty)
-[Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
+[Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 1000
+$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $all = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+[Drawing.Graphics]::FromImage($all).CopyFromScreen(0, 0, 0, 0, $all.Size); $all.Save((Join-Path $Pictures 'screen.png'))
+Get-Process | Where-Object MainWindowTitle | ForEach-Object { "        window: $($_.Name) '$($_.MainWindowTitle)'" }
 $before = [Look]::Width(); $handle = [Look]::Now().Cursor
 "Windows $([Environment]::OSVersion.Version), cursor flags $([Look]::Now().Flags), width before: $before"
 $null = Save 'before'
@@ -68,13 +73,13 @@ $a = Save 'text'
 $text.Text = $text.Text.ToUpper(); [Look]::Move($corner.X + 200, $corner.Y + 100); Pause-For 500
 Check 'follows changes below the pointer' (-not (Same $a (Save 'text-changed')))
 $form.Cursor = 'Default'; $lines.Cursor = 'Default'
-foreach ($c in 'Arrow', 'Hand', 'SizeWE', 'SizeAll', 'WaitCursor', 'AppStarting', 'Help', 'No', 'Cross') {
-    $lines.Cursor = [Windows.Forms.Cursors]::$c
+# The real system cursors: Windows Forms brings its own copy of some
+$system = [ordered]@{ Arrow = 32512; Hand = 32649; SizeWE = 32644; SizeAll = 32646; Wait = 32514; AppStarting = 32650; Help = 32651; No = 32648; Cross = 32515 }
+foreach ($c in $system.Keys) {
+    $lines.Cursor = New-Object Windows.Forms.Cursor ([Look]::LoadCursor([IntPtr]::Zero, [IntPtr]$system[$c]))
     [Look]::Move($corner.X + 300, $corner.Y + 350); Pause-For 400
-    "        $c has width $([Look]::Width())"; $null = Save $c
+    Check "$c is replaced" ([Look]::Width() -eq 40); $null = Save $c
 }
-$lines.Cursor = 'Arrow'; [Look]::Move($corner.X + 300, $corner.Y + 350); Pause-For 300
-Check 'arrow is replaced' ([Look]::Width() -eq 40)
 
 $second = Start-Process $Exe -PassThru; Check 'second start ends itself' ($second.WaitForExit(3000))
 $p.Refresh(); $t = $p.TotalProcessorTime.TotalMilliseconds; $w = [Diagnostics.Stopwatch]::StartNew(); $steps = 0
