@@ -70,3 +70,17 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+  verify:
+    needs: release
+    runs-on: windows-11-arm
+    steps:
+      - name: Install with the command from the README
+        shell: powershell
+        timeout-minutes: 3
+        run: |
+          irm https://raw.githubusercontent.com/hitzjano/GlassCursor/main/install.ps1 | iex
+          Start-Sleep 2
+          Get-Process glass-cursor | Select-Object Name, Path
+          & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hitzjano/GlassCursor/main/install.ps1))) -Uninstall
+          if (Get-Process glass-cursor -ErrorAction SilentlyContinue) { throw 'still running' }
+          exit 0
