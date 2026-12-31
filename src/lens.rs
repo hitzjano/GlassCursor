@@ -230,6 +230,8 @@ fn surface(shape: Shape, size: usize) -> Vec<P> {
     let around = |c: usize| [c - 1, c + 1, c - n, c + n];
 
     let mut h = vec![0.0f32; n * n];
+    // Over-relaxation, large cursors need a value closer to 2 to settle
+    let speed = 2.0 / (1.0 + 5.0 / n as f32);
     for _ in 0..4 * size + 10 {
         for &c in &cells {
             let (mut sum, mut weight) = (1.0, 0.0);
@@ -241,7 +243,7 @@ fn surface(shape: Shape, size: usize) -> Vec<P> {
                     weight += 1.0 / rim(c, o);
                 }
             }
-            h[c] += 1.85 * (sum / weight - h[c]);
+            h[c] += speed * (sum / weight - h[c]);
         }
     }
 

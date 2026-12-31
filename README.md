@@ -2,9 +2,9 @@
 
 A liquid glass mouse cursor for Windows 11. It bends whatever is below it, live, like a small drop of glass.
 
-![Text cursor, arrow, hand, busy ring and move cursor bending the lines below them](docs/preview.png)
+![Arrow, hand, text cursor and busy ring made of glass on colourful waves](docs/preview.png)
 
-*Enlarged three times, taken on Windows 11.*
+*Drawn with the glass code of the program, much larger than the real cursor.*
 
 ## Install
 
