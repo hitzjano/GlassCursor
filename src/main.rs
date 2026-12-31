@@ -35,6 +35,43 @@ fn options(args: impl Iterator<Item = String>) -> Options {
     o
 }
 
+/// Decides when the pointer is too fast for live glass.
+#[derive(Default)]
+struct Pace {
+    fast: bool,
+    calm: f32,
+    way: f32,
+    time: f32,
+}
+
+impl Pace {
+    /// Pixels per second at 100 % scaling. The gap keeps the picture from switching back and forth.
+    const FAST: f32 = 1200.0;
+    const SLOW: f32 = 500.0;
+    /// Seconds the pointer has to be slow before the live glass returns
+    const HOLD: f32 = 0.06;
+
+    /// The pointer went this far in this time. True: too fast.
+    fn moved(&mut self, pixels: f32, seconds: f32) -> bool {
+        self.way += pixels;
+        self.time += seconds;
+        // The mouse may report less often than the screen refreshes
+        if self.time < 0.008 {
+            return self.fast;
+        }
+        let (speed, seconds) = (self.way / self.time, self.time);
+        (self.way, self.time) = (0.0, 0.0);
+        if speed > Self::FAST {
+            self.fast = true;
+        }
+        self.calm = if speed < Self::SLOW { self.calm + seconds } else { 0.0 };
+        if self.calm >= Self::HOLD {
+            self.fast = false;
+        }
+        self.fast
+    }
+}
+
 #[cfg(windows)]
 fn main() {
     app::run(options(std::env::args().skip(1)));
@@ -49,7 +86,7 @@ fn main() {
 mod app {
     use crate::lens::{Lens, Shape};
     use crate::win::*;
-    use crate::Options;
+    use crate::{Options, Pace};
     use std::ptr::{null, null_mut};
     use std::time::{Duration, Instant};
 
@@ -121,6 +158,7 @@ mod app {
         mask: Handle,
         seen: Vec<u32>,
         ready: bool,
+        frosted: bool,
     }
 
     impl Glass {
@@ -134,6 +172,7 @@ mod app {
                 mask: unsafe { CreateBitmap(size as i32, size as i32, 1, 1, empty.as_ptr().cast()) },
                 seen: vec![0; lens.field() * lens.field()],
                 ready: false,
+                frosted: false,
                 lens,
             })
         }
@@ -169,6 +208,25 @@ mod app {
             }
             self.seen.copy_from_slice(screen);
             self.lens.draw(&self.seen, phase, self.image.pixels());
+            self.ready = self.show();
+            if self.ready {
+                self.frosted = false;
+            }
+            waited
+        }
+
+        /// Shows one fixed, clearly visible picture. Swapping pictures during fast movements may flicker.
+        fn frost(&mut self) {
+            if !self.frosted {
+                self.image.pixels().copy_from_slice(&self.lens.frosted);
+                self.frosted = self.show();
+                self.ready = false;
+            }
+        }
+
+        /// Hands the image to Windows.
+        fn show(&self) -> bool {
+            let (hx, hy) = self.lens.hotspot;
             let info = ICONINFO {
                 is_icon: 0,
                 x_hotspot: hx as u32,
@@ -179,11 +237,8 @@ mod app {
             unsafe {
                 let cursor = CreateIconIndirect(&info);
                 // Windows takes over the cursor and frees it
-                if !cursor.is_null() {
-                    self.ready = SetSystemCursor(cursor, self.id) != 0;
-                }
+                !cursor.is_null() && SetSystemCursor(cursor, self.id) != 0
             }
-            waited
         }
     }
 
@@ -265,6 +320,8 @@ mod app {
         let mut last = POINT::default();
         let mut glasses: Vec<Glass> = Vec::new();
         let mut size = 0;
+        let mut pace = Pace::default();
+        let mut looked = Instant::now();
 
         loop {
             let mut info =
@@ -275,11 +332,15 @@ mod app {
             let current = handles.iter().find(|h| known && h.0 == info.cursor);
             let (mut animated, mut waited) = (false, false);
             if let Some(&(_, id, shape)) = current {
+                let zoom = scale(info.position);
+                let way = ((info.position.x - last.x) as f32).hypot((info.position.y - last.y) as f32);
+                let fast = pace.moved(way / zoom, looked.elapsed().as_secs_f32());
+                looked = Instant::now();
                 if info.position != last {
                     last = info.position;
                     moved = Instant::now();
                 }
-                let wanted = (options.size as f32 * scale(last)).round() as usize;
+                let wanted = (options.size as f32 * zoom).round() as usize;
                 if wanted != size {
                     size = wanted;
                     glasses.clear();
@@ -288,7 +349,11 @@ mod app {
                     glasses.extend(Glass::new(id, shape, size, options.strength));
                 }
                 if let Some(glass) = glasses.iter_mut().find(|g| g.id == id) {
-                    waited = glass.update(memory, last, started.elapsed().as_secs_f32().fract());
+                    if fast {
+                        glass.frost();
+                    } else {
+                        waited = glass.update(memory, last, started.elapsed().as_secs_f32().fract());
+                    }
                 }
                 animated = shape.animated();
             }
@@ -316,7 +381,7 @@ mod app {
 
 #[cfg(test)]
 mod tests {
-    use super::options;
+    use super::{options, Pace};
 
     #[test]
     fn reads_options() {
@@ -325,5 +390,22 @@ mod tests {
         assert_eq!((o.size, o.strength, o.stop), (48, 0.8, false));
         let o = parse("--size 9000 --strength x --stop");
         assert_eq!((o.size, o.strength, o.stop), (96, 1.2, true));
+    }
+
+    #[test]
+    fn fast_pointer_turns_frosted_and_back() {
+        for hertz in [60.0, 144.0, 240.0] {
+            let frame = 1.0 / hertz;
+            let mut pace = Pace::default();
+            assert!(!pace.moved(400.0 * frame, frame));
+            assert!((0..3).any(|_| pace.moved(3000.0 * frame, frame)));
+            assert!((0..3).all(|_| pace.moved(3000.0 * frame, frame)));
+            // In between it stays as it is
+            assert!((0..100).all(|_| pace.moved(800.0 * frame, frame)));
+            // A single quiet frame is not enough
+            assert!(pace.moved(0.0, frame));
+            assert!((0..30).any(|_| !pace.moved(0.0, frame)));
+            assert!((0..100).all(|_| !pace.moved(800.0 * frame, frame)));
+        }
     }
 }

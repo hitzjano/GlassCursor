@@ -56,6 +56,8 @@ This stops the program, brings your own cursors back and removes the file and th
 
 The program copies the few pixels around the pointer, bends them and hands the result to Windows as the new image of the current system cursor. Windows still moves the pointer itself, so it does not lag behind the mouse.
 
+During fast movements it shows one fixed picture of frosted glass, which is easier to follow. The live glass returns as soon as the pointer slows down.
+
 The shape of the glass is the surface a drop of water takes on inside the outline of the cursor. It magnifies what is in its middle by half and keeps it in place, the rim bends the picture back towards its surroundings. `src/lens.rs` contains the glass, `src/main.rs` the Windows part.
 
 ## Good to know

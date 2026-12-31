@@ -241,8 +241,8 @@ impl Shape {
     /// Thin shapes have little glass to see, they need a stronger outline on white.
     fn outline(self) -> f32 {
         match self {
-            Shape::Arrow | Shape::Hand | Shape::No | Shape::Help | Shape::Wait | Shape::Progress => 0.42,
-            _ => 0.72,
+            Shape::Arrow | Shape::Hand | Shape::No | Shape::Help | Shape::Wait | Shape::Progress => 0.6,
+            _ => 0.8,
         }
     }
 }
@@ -343,16 +343,17 @@ fn over(below: [f32; 4], colour: [f32; 3], alpha: f32) -> [f32; 4] {
     std::array::from_fn(|i| top[i] * alpha + below[i] * (1.0 - alpha))
 }
 
-/// Shadow, outline and rim light at one point.
-fn light(shape: Shape, x: f32, y: f32) -> [f32; 4] {
+/// Shadow, outline and rim light at one point. Frosted glass gets a stronger outline and a milky filling.
+fn light(shape: Shape, x: f32, y: f32, frosted: bool) -> [f32; 4] {
     const WHITE: [f32; 3] = [1.0; 3];
     let d = shape.distance((x, y));
     let below = shape.distance((x, y - 1.1));
-    if d > 0.6 && below > 3.4 {
+    if d > 1.1 && below > 3.4 {
         return [0.0; 4];
     }
     let mut p = [0.0, 0.0, 0.0, 0.26 * (1.0 - step(-2.2, 3.4, below)) * step(-0.3, 0.3, d)];
-    let outline = shape.outline() * (1.0 - step(0.0, 0.55, d)) * step(-0.3, 0.0, d);
+    let (strength, width) = if frosted { (0.9, 1.1) } else { (shape.outline(), 0.8) };
+    let outline = strength * (1.0 - step(0.0, width, d)) * step(-0.3, 0.0, d);
     p = over(p, [0.04, 0.02, 0.0], outline);
     if d >= 0.1 {
         return p;
@@ -362,8 +363,11 @@ fn light(shape: Shape, x: f32, y: f32) -> [f32; 4] {
     let ny = shape.distance((x, y + e)) - shape.distance((x, y - e));
     let towards = ((nx * 0.6 + ny * 0.8) / nx.hypot(ny).max(1e-6)).abs();
     let inside = 1.0 - step(-0.1, 0.1, d);
+    if frosted {
+        p = over(p, [0.90, 0.87, 0.84], inside * 0.8);
+    }
     p = over(p, WHITE, inside * 0.025);
-    p = over(p, WHITE, inside * (0.34 + 0.62 * towards * towards) * (1.0 - step(0.35, 0.85, -d)));
+    p = over(p, WHITE, inside * (0.5 + 0.48 * towards * towards) * (1.0 - step(0.5, 1.15, -d)));
     over(p, WHITE, inside * 0.16 * towards.powf(1.5) * (1.0 - step(0.4, 2.8, -d)))
 }
 
@@ -377,6 +381,8 @@ pub struct Lens {
     cover: Vec<f32>,
     bend: Vec<P>,
     light: Vec<[f32; 4]>,
+    /// Picture for fast movements, needs no background
+    pub frosted: Vec<u32>,
 }
 
 impl Lens {
@@ -393,6 +399,7 @@ impl Lens {
             cover: Vec::with_capacity(size * size),
             bend: surface(shape, size),
             light: Vec::with_capacity(size * size),
+            frosted: Vec::with_capacity(size * size),
         };
         for b in &mut lens.bend {
             *b = (b.0 * REACH * strength, b.1 * REACH * strength);
@@ -401,13 +408,15 @@ impl Lens {
             let (x, y) = ((c % size) as f32, (c / size) as f32);
             let d = shape.distance(((x + 0.5) * k, (y + 0.5) * k));
             lens.cover.push(1.0 - step(-0.5 * k, 0.5 * k, d));
-            let mut sum = [0.0; 4];
-            for s in 0..FINE * FINE {
-                let at = |v: f32, i: usize| (v + (i as f32 + 0.5) / FINE as f32) * k;
-                let p = light(shape, at(x, s % FINE), at(y, s / FINE));
-                sum = std::array::from_fn(|i| sum[i] + p[i] / (FINE * FINE) as f32);
-            }
-            lens.light.push(sum);
+            let average = |frosted: bool| {
+                (0..FINE * FINE).fold([0.0; 4], |sum: [f32; 4], s| {
+                    let at = |v: f32, i: usize| (v + (i as f32 + 0.5) / FINE as f32) * k;
+                    let p = light(shape, at(x, s % FINE), at(y, s / FINE), frosted);
+                    std::array::from_fn(|i| sum[i] + p[i] / (FINE * FINE) as f32)
+                })
+            };
+            lens.light.push(average(false));
+            lens.frosted.push(pack(average(true)));
         }
         lens
     }
@@ -544,6 +553,21 @@ mod tests {
         let mut flat = vec![0; 1600];
         lens.draw(&background, 0.0, &mut flat);
         assert!(bent.iter().zip(&flat).filter(|(a, b)| a != b).count() > 60);
+    }
+
+    #[test]
+    fn frosted_glass_stands_out_everywhere() {
+        for shape in SHAPES {
+            let lens = Lens::new(shape, 32, NORMAL);
+            for below in [0, 128, 255] {
+                let differs = |p: &&u32| {
+                    let (a, v) = ((**p >> 24) as i32, (**p >> 8 & 255) as i32);
+                    ((v - below) * a / 255).abs() > 90
+                };
+                let count = lens.frosted.iter().filter(differs).count();
+                assert!(count > 25, "{shape:?} on {below}: only {count} pixels");
+            }
+        }
     }
 
     #[test]
