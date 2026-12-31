@@ -49,8 +49,8 @@ This stops the program, brings your own cursors back and removes the file and th
 ## Lightweight
 
 - One file of about 300 KB, no dependencies, no runtime, no window, no tray icon
-- About 4 MB of memory
-- 1 to 3 % of one CPU core while the mouse moves, close to 0 % while it rests (measured on GitHub's Windows machines)
+- About 2.2 MB of memory
+- About 0.1 % CPU on average
 
 ## How it works
 
