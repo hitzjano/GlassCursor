@@ -36,7 +36,9 @@ jobs:
         timeout-minutes: 3
         run: |
           $server = Start-Process python '-m http.server 8123 --bind 127.0.0.1 --directory dist' -PassThru -WindowStyle Hidden
-          Start-Sleep 3
+          foreach ($try in 1..60) {   # the server needs a moment on a busy machine
+            try { $null = Invoke-WebRequest http://127.0.0.1:8123/ -UseBasicParsing; break } catch { Start-Sleep 1 }
+          }
           $code = Get-Content install.ps1 -Raw
           & ([scriptblock]::Create($code)) -Source http://127.0.0.1:8123 -Size 48
           Start-Sleep 1
