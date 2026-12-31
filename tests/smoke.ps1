@@ -38,13 +38,19 @@ public static class Look {
     var i = Now(); Icon n; GetIconInfo(i.Cursor, out n); DeleteObject(n.Mask); if (n.Colour != IntPtr.Zero) DeleteObject(n.Colour);
     var p = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format24bppRgb); using (var g = Graphics.FromImage(p)) {
       g.CopyFromScreen(i.X - size / 2, i.Y - size / 2, 0, 0, p.Size);
-      var dc = g.GetHdc(); DrawIconEx(dc, size / 2 - n.HotX, size / 2 - n.HotY, i.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc); }
+      var c = Pixels(); int w = Width();
+      if (c.Length == 0) { var dc = g.GetHdc(); DrawIconEx(dc, size / 2 - n.HotX, size / 2 - n.HotY, i.Cursor, 0, 0, 0, IntPtr.Zero, 3); g.ReleaseHdc(dc); return p; }
+      // DrawIconEx loses soft edges here, so blend by hand
+      for (int k = 0; k < c.Length; k++) { int x = size / 2 - n.HotX + k % w, y = size / 2 - n.HotY + k / w, a = (c[k] >> 24) & 255;
+        if (a == 0 || x < 0 || y < 0 || x >= size || y >= size) continue;
+        var o = p.GetPixel(x, y); var t = Color.FromArgb(c[k]);
+        p.SetPixel(x, y, Color.FromArgb((t.R * a + o.R * (255 - a)) / 255, (t.G * a + o.G * (255 - a)) / 255, (t.B * a + o.B * (255 - a)) / 255)); } }
     return p; }
 }
 '@
 
 # The first-login screen of a fresh Windows 11 would cover everything
-Get-Process WWAHost, CloudExperienceHost*, WebExperienceHostApp, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process WWAHost, CloudExperienceHost*, WebExperienceHostApp, UserOOBEBroker, StartMenuExperienceHost, SearchHost -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 (New-Object -ComObject Shell.Application).MinimizeAll()
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'Glass'; StartPosition = 'Manual'; Location = '40,40'; Size = '700,520'; TopMost = $true; BackColor = 'White' }
@@ -56,7 +62,7 @@ $lines.add_Paint({ param($s, $e)
         for ($i = 0; $i -lt 700; $i += 9) { $e.Graphics.DrawLine([Drawing.Pens]::Cyan, $i, 0, $i, 300) }
         for ($i = 0; $i -lt 300; $i += 9) { $e.Graphics.DrawLine([Drawing.Pens]::HotPink, 0, $i, 700, $i) } })
 $form.Controls.AddRange(@($lines, $text))
-$form.Show(); $form.Activate()
+$form.Show(); $form.Activate(); [Windows.Forms.SendKeys]::SendWait('{ESC}')
 
 function Pause-For([int]$ms) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 5 } }
 $failed = 0
