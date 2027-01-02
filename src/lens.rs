@@ -201,7 +201,7 @@ impl Shape {
             Shape::No => melt(1.3, &[ring(p, (16.0, 16.0), 7.8, 1.2), line(p, (10.6, 10.6), (21.4, 21.4), 1.1)]),
             Shape::Help => arrow(p, 0.88).min(question(p)),
             Shape::Wait => ring(p, (16.0, 16.0), 8.2, 1.75),
-            Shape::Progress => arrow(p, 0.88).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
+            Shape::Progress => arrow(p, 1.0).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
         }
     }
 
@@ -211,7 +211,7 @@ impl Shape {
         match self {
             Shape::Arrow => arrow_body(p, 1.0),
             Shape::Help => arrow_body(p, 0.88).min(question(p)),
-            Shape::Progress => arrow_body(p, 0.88).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
+            Shape::Progress => arrow_body(p, 1.0).min(ring(p, (23.4, 9.4), 4.0, 1.25)),
             _ => self.distance(p),
         }
     }
@@ -510,6 +510,24 @@ mod tests {
                 }
                 let (hx, hy) = lens.hotspot;
                 assert!(hx < size as i32 && hy < size as i32);
+            }
+        }
+    }
+
+    #[test]
+    fn arrow_keeps_its_size_next_to_the_ring() {
+        for size in [24, 32, 40, 80] {
+            let (arrow, busy) = (Lens::new(Shape::Arrow, size, NORMAL), Lens::new(Shape::Progress, size, NORMAL));
+            assert_eq!(arrow.hotspot, busy.hotspot);
+            let k = CANVAS / size as f32;
+            let ((cx, cy), reach) = Shape::Progress.spinner().unwrap();
+            for c in 0..size * size {
+                let (x, y) = (((c % size) as f32 + 0.5) * k, ((c / size) as f32 + 0.5) * k);
+                if (x - cx).hypot(y - cy) > reach + k {
+                    assert_eq!(arrow.cover[c], busy.cover[c], "differs at {x} {y}, size {size}");
+                } else {
+                    assert_eq!(arrow.cover[c], 0.0, "the ring touches the arrow at size {size}");
+                }
             }
         }
     }
